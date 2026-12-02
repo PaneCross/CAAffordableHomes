@@ -120,7 +120,7 @@ function loadAMIDataThenListings() {
 function loadListings() {
   showLoading()
   fetch(
-    SUPABASE_URL + '/rest/v1/listings?show_on_site=eq.true&order=city.asc',
+    SUPABASE_URL + '/rest/v1/public_listings?order=city.asc',
     { headers: { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY } }
   )
     .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json() })
@@ -409,6 +409,7 @@ function buildPopupHTML(r) {
     + '</div>'
     + specsHTML
     + (details ? '<ul class="pc-details" role="list">' + details + '</ul>' : '')
+    + buildEligibilityHTML(r)
     + featuresHTML
     + commentsHTML
     + amiTablesHTML
@@ -416,6 +417,86 @@ function buildPopupHTML(r) {
     + '<div class="lst-popup-cta">'
     +   '<p>Interested in this opportunity?</p>'
     +   '<a href="contact.html" class="btn btn-primary"><i class="fa-solid fa-list" aria-hidden="true"></i> Join the Interest List</a>'
+    + '</div>'
+}
+
+/* ---------------------------------------------------------
+   Eligibility Requirements section
+   Lists only the rules the admin has set on this listing.
+   --------------------------------------------------------- */
+function buildEligibilityHTML(r) {
+  function num(v)   { var n = parseFloat(v); return isNaN(n) ? null : n }
+  function money(v) { return '$' + Number(v).toLocaleString('en-US') }
+  function yes(v)   { return String(v || '').toUpperCase() === 'YES' }
+  function no(v)    { return String(v || '').toUpperCase() === 'NO' }
+  function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's') }
+
+  var rows = []
+  function add(icon, label, value) { rows.push(popupDetail(icon, label, value)) }
+
+  var hhMin = num(r.min_household_size), hhMax = num(r.max_household_size)
+  if (hhMin && hhMax)      add('fa-users', 'Household Size', hhMin === hhMax ? plural(hhMin, 'person') : hhMin + ' to ' + plural(hhMax, 'person'))
+  else if (hhMin)          add('fa-users', 'Household Size', 'At least ' + plural(hhMin, 'person'))
+  else if (hhMax)          add('fa-users', 'Household Size', 'Up to ' + plural(hhMax, 'person'))
+
+  var minInc = num(r.min_income)
+  if (minInc)              add('fa-money-bill-wave', 'Minimum Annual Income', money(minInc))
+
+  var credit = num(r.min_credit_score)
+  if (credit)              add('fa-gauge-high', 'Minimum Credit Score', String(credit))
+
+  var dti = num(r.max_dti_percent)
+  if (dti)                 add('fa-percent', 'Maximum Debt-to-Income', dti + '%')
+
+  var debt = num(r.max_monthly_debt)
+  if (debt)                add('fa-credit-card', 'Maximum Monthly Debt', money(debt))
+
+  var noOwnYrs = num(r.no_ownership_years)
+  if (yes(r.first_time_buyer_required))     add('fa-key', 'First-Time Buyer', 'Required' + (noOwnYrs ? ' (no home ownership in the last ' + plural(noOwnYrs, 'year') + ')' : ''))
+  else if (no(r.first_time_buyer_required)) add('fa-key', 'First-Time Buyer', 'Not required')
+
+  var sdMonths = num(r.sd_residency_months)
+  if (yes(r.sd_county_residency_required))     add('fa-map-location-dot', 'San Diego County Residency', 'Required' + (sdMonths ? ' (at least ' + plural(sdMonths, 'month') + ')' : ''))
+  else if (no(r.sd_county_residency_required)) add('fa-map-location-dot', 'San Diego County Residency', 'Not required')
+
+  var togetherMo = num(r.household_together_months)
+  if (togetherMo)          add('fa-people-roof', 'Household Together', 'At least ' + plural(togetherMo, 'month'))
+
+  var empMo = num(r.min_employment_months)
+  if (empMo)               add('fa-briefcase', 'Minimum Employment', plural(empMo, 'month') + ' in current job')
+
+  var minAst = num(r.min_assets), maxAst = num(r.max_assets)
+  if (minAst && maxAst)    add('fa-piggy-bank', 'Assets', money(minAst) + ' to ' + money(maxAst))
+  else if (minAst)         add('fa-piggy-bank', 'Minimum Assets', money(minAst))
+  else if (maxAst)         add('fa-piggy-bank', 'Maximum Assets', money(maxAst))
+
+  var minDown = num(r.min_down_payment_pct), maxDown = num(r.max_down_payment_pct)
+  if (minDown && maxDown)  add('fa-hand-holding-dollar', 'Down Payment', minDown + '% to ' + maxDown + '%')
+  else if (minDown)        add('fa-hand-holding-dollar', 'Minimum Down Payment', minDown + '%')
+  else if (maxDown)        add('fa-hand-holding-dollar', 'Maximum Down Payment', maxDown + '%')
+
+  var fcYrs = num(r.foreclosure_min_years)
+  if (no(r.foreclosure_allowed))        add('fa-house-circle-xmark', 'Prior Foreclosure', 'Not allowed')
+  else if (yes(r.foreclosure_allowed))  add('fa-house-circle-xmark', 'Prior Foreclosure', fcYrs ? 'Allowed if more than ' + plural(fcYrs, 'year') + ' ago' : 'Allowed')
+
+  var bkYrs = num(r.bankruptcy_min_years)
+  if (no(r.bankruptcy_allowed))         add('fa-file-circle-xmark', 'Prior Bankruptcy', 'Not allowed')
+  else if (yes(r.bankruptcy_allowed))   add('fa-file-circle-xmark', 'Prior Bankruptcy', bkYrs ? 'Allowed if more than ' + plural(bkYrs, 'year') + ' ago' : 'Allowed')
+
+  if (no(r.judgments_allowed))          add('fa-scale-balanced', 'Outstanding Judgments', 'Not allowed')
+  else if (yes(r.judgments_allowed))    add('fa-scale-balanced', 'Outstanding Judgments', 'Allowed')
+
+  if (no(r.sdhc_prior_purchase_allowed))        add('fa-building-columns', 'Prior SDHC Program Purchase', 'Not allowed')
+  else if (yes(r.sdhc_prior_purchase_allowed))  add('fa-building-columns', 'Prior SDHC Program Purchase', 'Allowed')
+
+  if (yes(r.citizenship_required))      add('fa-passport', 'Citizenship', 'U.S. citizen' + (yes(r.permanent_resident_acceptable) ? ' or permanent resident' : '') + ' required')
+  else if (no(r.citizenship_required))  add('fa-passport', 'Citizenship', 'Not required')
+
+  if (!rows.length) return ''
+  return '<div class="lst-popup-section">'
+    + '<div class="lst-popup-section-title">Eligibility Requirements</div>'
+    + '<ul class="pc-details" role="list">' + rows.join('') + '</ul>'
+    + '<p class="lst-popup-elig-note">Final eligibility is determined by the housing program administrator.</p>'
     + '</div>'
 }
 

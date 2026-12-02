@@ -756,6 +756,7 @@ function renderPS() {
         ${metaParts.length ? `<div class="ps-mc-meta">${metaParts.join('')}</div>` : ''}
         <div class="ps-mc-actions" onclick="event.stopPropagation()">${promoteBtn}
           <button class="btn-secondary btn-xs" onclick="openPSModal(${idx})"><i class="fa-solid fa-pen"></i> Edit</button>
+          <button class="btn-danger btn-xs" onclick="deletePS(${idx})"><i class="fa-solid fa-trash"></i></button>
         </div>
       </div>`
     }).join('')
@@ -789,6 +790,7 @@ function renderPS() {
           ${(r.status||'new') !== 'promoted'
             ? `<button class="btn-primary btn-xs" onclick="promoteToListing(${psData.indexOf(r)})"><i class="fa-solid fa-arrow-up-right-from-square"></i> Promote</button>`
             : `<span style="font-size:.75rem;color:#888;">Promoted</span>`}
+          <button class="btn-danger btn-xs" title="Delete submission" onclick="deletePS(${psData.indexOf(r)})"><i class="fa-solid fa-trash"></i></button>
         </div></td>
       </tr>`).join('')}
     </tbody>
@@ -820,7 +822,27 @@ function openPSModal(idx) {
   document.getElementById('psf-price').value   = p.affordable_price || ''
   document.getElementById('psf-hoa').value     = p.hoa_fee       || ''
   document.getElementById('psf-files').value   = p.file_links    || ''
+  document.getElementById('ps-delete-btn').style.display = editingPsRow ? '' : 'none'
   document.getElementById('ps-modal-overlay').classList.add('open')
+}
+
+document.getElementById('ps-delete-btn').addEventListener('click', () => {
+  if (editingPsRow) deletePS(psData.indexOf(editingPsRow))
+})
+
+async function deletePS(idx) {
+  const r = psData[idx]
+  if (!r) return
+  const label = r.prop_address || r.contact_name || 'this submission'
+  if (!confirm(`Permanently delete the submission for "${label}"?
+
+If it was promoted, the listing it created is NOT affected. This cannot be undone.`)) return
+  const { error } = await sb.from('property_submissions').delete().eq('id', r.id)
+  if (error) { toast(error.message, true); return }
+  toast('Submission deleted.')
+  closePSModal()
+  psData = []
+  loadPS()
 }
 
 document.getElementById('ps-cancel-btn').addEventListener('click', closePSModal)

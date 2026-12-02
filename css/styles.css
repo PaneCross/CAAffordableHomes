@@ -3522,6 +3522,13 @@ body.modal-open { overflow: hidden; }
   margin: 0;
 }
 
+.lst-popup-elig-note {
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  font-style: italic;
+  margin: 0.6rem 0 0;
+}
+
 .lst-features-list {
   list-style: none;
   display: flex;
