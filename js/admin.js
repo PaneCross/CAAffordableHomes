@@ -1565,6 +1565,145 @@ document.getElementById('il-modal-close2').addEventListener('click', closeILModa
 document.getElementById('il-export-csv-btn').addEventListener('click', exportCSV)
 document.getElementById('il-print-btn').addEventListener('click', printProfile)
 
+// ── Interest List: edit mode ──────────────────────────────────
+// Every interest_list column is TEXT, so inputs are plain strings; blanks save as NULL.
+// Field tuple: [column, label, kind] where kind is an option array (select),
+// 'textarea', 'readonly', or omitted (text input).
+const IL_YN  = ['Yes', 'No']
+const IL_REL = ['Self', 'Spouse or Partner', 'Child', 'Parent', 'Other']
+const IL_EDIT_SECTIONS = [
+  { title: 'Contact Info', fields: [
+    ['full_name', 'Full Name'], ['email', 'Email (record key)', 'readonly'], ['phone', 'Phone'], ['area_preference', 'Area Preference'] ] },
+  { title: 'Household & Eligibility', fields: [
+    ['household_size', 'Household Size'], ['lived_together_12mo', 'Lived Together 12mo', IL_YN],
+    ['live_in_sd_county', 'SD County Resident', IL_YN], ['worked_lived_sd_2yr', 'SD 2yr Residency/Work', IL_YN],
+    ['sdhc_prior_purchase', 'SDHC Prior Purchase', IL_YN], ['owned_real_estate', 'Owned Real Estate', IL_YN] ] },
+  { title: 'Financial', fields: [
+    ['credit_score_self', 'Credit Score (Self)'], ['credit_score_coborrower', 'Credit Score (Co-borrower)'],
+    ['monthly_rent', 'Monthly Rent'], ['rent_subsidy_amount', 'Rent Subsidy Amount'], ['monthly_debt_payments', 'Monthly Debt Payments'] ] },
+  { title: 'Disclosures', fields: [
+    ['us_citizen', 'US Citizen', IL_YN], ['permanent_resident', 'Permanent Resident', IL_YN],
+    ['foreclosure', 'Foreclosure / Short Sale', IL_YN], ['foreclosure_date', 'Foreclosure Date (YYYY-MM-DD)'],
+    ['bankruptcy', 'Bankruptcy', IL_YN], ['bankruptcy_discharge_date', 'Bankruptcy Discharge Date (YYYY-MM-DD)'],
+    ['judgments', 'Judgments / Liens', IL_YN], ['judgments_description', 'Judgments Detail', 'textarea'] ] },
+  { title: 'Assets', fields: [
+    ['asset_checking', 'Checking'], ['asset_savings', 'Savings'], ['asset_401k', '401k'], ['asset_other', 'Other'] ] },
+  { title: 'Real Estate Agent', fields: [
+    ['agent_yn', 'Working with Agent', IL_YN], ['agent_name', 'Agent Name'], ['agent_email', 'Agent Email'],
+    ['agent_phone', 'Agent Phone'], ['agent_dre', 'Agent DRE #'] ] },
+  { title: 'Household Details', fields: [
+    ['loan_signers', 'Loan Signers', 'textarea'], ['household_members', 'Household Members', 'textarea'] ] },
+  { title: 'Income Members', repeat: { prefix: 'income', max: 8, label: 'Member', fields: [
+    ['name', 'Name'], ['relationship', 'Relationship', IL_REL], ['annual', 'Annual Income'] ] } },
+  { title: 'Tax-Year Income', fields: [
+    ['tax_year_labels', 'Tax Year Labels (comma-separated)'],
+    ['tax_1_total', 'Year 1 Total'], ['tax_1_sched_c', 'Year 1 Sched C'],
+    ['tax_2_total', 'Year 2 Total'], ['tax_2_sched_c', 'Year 2 Sched C'],
+    ['tax_3_total', 'Year 3 Total'], ['tax_3_sched_c', 'Year 3 Sched C'] ] },
+  { title: 'Non-Taxable Income', fields: [ ['non_taxable_income', 'Has Non-Taxable Income', IL_YN] ],
+    repeat: { prefix: 'nontax', max: 3, label: 'Source', fields: [
+      ['who', 'Who Receives It'], ['source', 'Source'], ['amount', 'Amount / Month'],
+      ['end_date_yn', 'Has End Date', IL_YN], ['end_date', 'End Date (YYYY-MM-DD)'] ] } },
+  { title: 'Employment', repeat: { prefix: 'emp', max: 4, label: 'Entry', fields: [
+    ['name', 'Employee Name'], ['relationship', 'Relationship', IL_REL], ['employer', 'Employer'],
+    ['income_type', 'Income Type', ['W-2', '1099']], ['salaried', 'Salaried', IL_YN],
+    ['annual_salary', 'Annual Salary'], ['hourly_rate', 'Hourly Rate'], ['hours_per_week', 'Hours / Week'],
+    ['ytd_gross', 'YTD Gross'], ['w2_recent', 'Recent W-2'],
+    ['start_date', 'Start Date (YYYY-MM)'], ['end_date', 'End Date (YYYY-MM)'], ['pay_period_end', 'Pay Period End (YYYY-MM-DD)'] ] } },
+  { title: 'Additional Info / Notes', fields: [ ['additional_info', 'Additional Info', 'textarea'] ] },
+]
+
+let ilEditing = false
+
+function ilEditInput(key, label, kind, val) {
+  const id = 'ile-' + key
+  const v  = val == null ? '' : String(val)
+  const attrs = `id="${id}" data-ile="${key}" data-ile-label="${esc(label)}" class="form-input"`
+  let ctl, wide = false
+  if (Array.isArray(kind)) {
+    const opts = kind.includes(v) || v === '' ? kind : [v, ...kind]
+    ctl = `<select ${attrs}><option value="">(blank)</option>${opts.map(o => `<option value="${esc(o)}"${o === v ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`
+  } else if (kind === 'textarea') {
+    ctl = `<textarea ${attrs} rows="3">${esc(v)}</textarea>`; wide = true
+  } else if (kind === 'readonly') {
+    ctl = `<input id="${id}" class="form-input ile-readonly" type="text" value="${esc(v)}" readonly>`
+  } else {
+    ctl = `<input ${attrs} type="text" value="${esc(v)}">`
+  }
+  return `<div class="form-group${wide ? ' form-group--wide' : ''}"><label for="${id}">${esc(label)}</label>${ctl}</div>`
+}
+
+function renderILEditForm(r) {
+  return IL_EDIT_SECTIONS.map(sec => {
+    let inner = ''
+    if (sec.fields) inner += `<div class="ile-grid">${sec.fields.map(([k, l, kind]) => ilEditInput(k, l, kind, r[k])).join('')}</div>`
+    if (sec.repeat) {
+      const rp = sec.repeat
+      let highest = 0
+      for (let n = 1; n <= rp.max; n++) if (rp.fields.some(([f]) => r[`${rp.prefix}_${n}_${f}`])) highest = n
+      const upto = Math.min(rp.max, highest + 1)   // existing entries plus one blank
+      for (let n = 1; n <= upto; n++) {
+        inner += `<div class="ile-block"><div class="ile-block-title">${esc(rp.label)} ${n}${n > highest ? ' (new)' : ''}</div><div class="ile-grid">`
+          + rp.fields.map(([f, l, kind]) => ilEditInput(`${rp.prefix}_${n}_${f}`, l, kind, r[`${rp.prefix}_${n}_${f}`])).join('')
+          + `</div></div>`
+      }
+    }
+    return `<div class="field-group il-section"><div class="field-group-title">${esc(sec.title)}</div><div class="ile-section-body">${inner}</div></div>`
+  }).join('')
+}
+
+function setILEditMode(on) {
+  ilEditing = on
+  const show = (id, yes) => { document.getElementById(id).style.display = yes ? '' : 'none' }
+  show('il-edit-btn', !on); show('il-delete-btn', !on); show('il-print-btn', !on); show('il-modal-close2', !on)
+  show('il-save-edit-btn', on); show('il-cancel-edit-btn', on)
+  if (on && viewingIlRow) {
+    document.getElementById('il-modal-body').innerHTML =
+      `<p class="ile-hint"><i class="fa-solid fa-circle-info"></i> Edit the applicant's details below. Changes are logged in their history. Email cannot be changed here because it is the record key.</p>`
+      + renderILEditForm(viewingIlRow)
+    document.getElementById('il-modal-body').scrollTop = 0
+  }
+}
+
+async function saveILEdits() {
+  const r = viewingIlRow
+  if (!r) return
+  const changes = {}, changedLabels = []
+  document.querySelectorAll('#il-modal-body [data-ile]').forEach(el => {
+    const key  = el.dataset.ile
+    const val  = el.value.trim() === '' ? null : el.value.trim()
+    const prev = (r[key] == null || String(r[key]).trim() === '') ? null : String(r[key]).trim()
+    if (val !== prev) { changes[key] = val; changedLabels.push(el.dataset.ileLabel || key) }
+  })
+  if (!changedLabels.length) { toast('No changes to save.'); reopenIL(r.id); return }
+
+  const btn = document.getElementById('il-save-edit-btn')
+  btn.disabled = true; btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Saving...'
+  const now = new Date().toISOString()
+  const history = Array.isArray(r.status_history) ? r.status_history : []
+  const entry = { event: 'edited', fields: changedLabels, ts: now, note: 'Details edited in admin' }
+  const { error } = await sb.from('interest_list')
+    .update({ ...changes, updated_at: now, status_history: [...history, entry] })
+    .eq('id', r.id)
+  btn.disabled = false; btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Save Changes'
+  if (error) { toast(error.message, true); return }
+
+  toast(`Saved ${changedLabels.length} change${changedLabels.length === 1 ? '' : 's'}. Run matching to refresh this applicant's results.`)
+  ilData = []
+  await loadInterestList()
+  reopenIL(r.id)
+}
+
+function reopenIL(id) {
+  setILEditMode(false)
+  const idx = ilData.findIndex(x => x.id === id)
+  if (idx >= 0) openILModal(idx); else closeILModal()
+}
+
+document.getElementById('il-edit-btn').addEventListener('click', () => setILEditMode(true))
+document.getElementById('il-cancel-edit-btn').addEventListener('click', () => viewingIlRow && reopenIL(viewingIlRow.id))
+document.getElementById('il-save-edit-btn').addEventListener('click', saveILEdits)
+
 async function loadInterestList() {
   setArea('il-area', loading())
   const { data, error } = await sb.from('interest_list').select('*').order('submitted_at', { ascending: false })
@@ -2077,6 +2216,7 @@ function openILModal(idx) {
 }
 
 function closeILModal() {
+  if (ilEditing) setILEditMode(false)
   document.getElementById('il-modal-overlay').classList.remove('open')
   viewingIlRow = null
 }
@@ -2954,6 +3094,10 @@ async function openSuccessModal(idx) {
     if (entry.event === 'in_review') {
       return { label: 'In Review - ' + (entry.listing_name || entry.listing_id || 'listing'), date: entry.ts, color: '#7b6fa0' }
     }
+    if (entry.event === 'edited') {
+      const n = Array.isArray(entry.fields) ? entry.fields.length : 0
+      return { label: `Details edited${n ? ` (${n} field${n === 1 ? '' : 's'})` : ''}`, date: entry.ts, color: '#888' }
+    }
     if (entry.status) {
       const label = entry.status.charAt(0).toUpperCase() + entry.status.slice(1)
       return { label: 'Status: ' + label, date: entry.ts, color: STATUS_COLORS[entry.status] || '#888' }
@@ -3327,6 +3471,10 @@ const HELP_CONTENT = {
       {
         q: 'How do I print or save a PDF of an applicant profile?',
         a: 'Open the applicant detail modal and click <strong>Print Profile</strong> in the footer. Your browser print dialog will open. To save as a PDF instead of printing, choose "Save as PDF" or "Microsoft Print to PDF" in the printer dropdown. Buttons and controls are hidden in the printed view so only the data shows.'
+      },
+      {
+        q: 'Can I edit an applicant\'s details after they submit?',
+        a: 'Yes. Open the applicant detail modal and click <strong>Edit Details</strong> in the footer. Every field becomes editable except the email address, which is the record key. Click <strong>Save Changes</strong> when done. Each save is logged in the applicant\'s history with the list of fields that changed. After editing eligibility-related fields, use <strong>Run Matching Now</strong> on the Matches tab so match results reflect the new information.'
       },
       {
         q: 'How do I delete an applicant?',
