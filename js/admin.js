@@ -1630,7 +1630,8 @@ function ilEditInput(key, label, kind, val) {
   } else {
     ctl = `<input ${attrs} type="text" value="${esc(v)}">`
   }
-  return `<div class="form-group${wide ? ' form-group--wide' : ''}"><label for="${id}">${esc(label)}</label>${ctl}</div>`
+  const shown = label.replace(/^(Member|Entry|Source) \d+ /, '')
+  return `<div class="form-group${wide ? ' form-group--wide' : ''}"><label for="${id}">${esc(shown)}</label>${ctl}</div>`
 }
 
 function renderILEditForm(r) {
@@ -1644,7 +1645,7 @@ function renderILEditForm(r) {
       const upto = Math.min(rp.max, highest + 1)   // existing entries plus one blank
       for (let n = 1; n <= upto; n++) {
         inner += `<div class="ile-block"><div class="ile-block-title">${esc(rp.label)} ${n}${n > highest ? ' (new)' : ''}</div><div class="ile-grid">`
-          + rp.fields.map(([f, l, kind]) => ilEditInput(`${rp.prefix}_${n}_${f}`, l, kind, r[`${rp.prefix}_${n}_${f}`])).join('')
+          + rp.fields.map(([f, l, kind]) => ilEditInput(`${rp.prefix}_${n}_${f}`, `${rp.label} ${n} ${l}`, kind, r[`${rp.prefix}_${n}_${f}`])).join('')
           + `</div></div>`
       }
     }
